@@ -47,6 +47,7 @@ pub use general_api::general_run_async;
 pub const FORCE_EXIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
 mod android;
+mod android_log;
 mod args;
 mod directions;
 mod dns;

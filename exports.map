@@ -1,0 +1,12 @@
+# Linker version script for libtun2proxy.so (Android).
+#
+# Only the JNI entry points and the public C API are exported; every other symbol
+# (Rust internals, bundled C dependencies, ...) becomes local, which lets the linker
+# drop unused code (--gc-sections) and shrinks the dynamic symbol table.
+{
+  global:
+    Java_*;
+    tun2proxy_*;
+  local:
+    *;
+};

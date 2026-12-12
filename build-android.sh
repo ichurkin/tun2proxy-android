@@ -4,9 +4,9 @@ work_dir=$(pwd)
 
 ANDROID_API_VERSION=21
 # NDK homepage: https://developer.android.com/ndk/downloads#lts-downloads
-ANDROID_NDK_VERSION=26.3.11579264
+ANDROID_NDK_VERSION=27.3.13750724
 # Android commandline tools homepage: https://developer.android.com/studio/index.html#command-line-tools-only
-CMDLINE_TOOLS_VERSION=6858069
+CMDLINE_TOOLS_VERSION=14742923
 
 export ANDROID_HOME=/tmp/Android/sdk
 export NDK_HOME=${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}
@@ -67,7 +67,40 @@ function build_android() {
 
     export PATH="${android_tools}/":$PATH
 
+    # Size optimizations for release builds: the Rust counterpart of the NDK Application.mk flags
+    #   -Oz                          -> opt-level=z (+ fat LTO, single codegen unit)
+    #   -Wl,--gc-sections            -> already done by rustc; function/data sections are on by default
+    #   -Wl,--icf=safe               -> same linker flag
+    #   -fvisibility=hidden (C deps) -> CFLAGS/CXXFLAGS for crates that compile C/C++ code
+    #   -Wl,--version-script=...     -> exports.map
+    #   strip                        -> strip=symbols (the .dynsym table is kept)
+    # panic=abort is intentionally not set: the JNI log bridge relies on catch_unwind.
+    local exports_map="$(cd "$BASE" && pwd)/exports.map"
+    local opt_rustflags=
+    local opt_cflags=
+    if [ "$1" != "debug" ]; then
+        export CARGO_PROFILE_RELEASE_OPT_LEVEL=z
+        export CARGO_PROFILE_RELEASE_LTO=fat
+        export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+        export CARGO_PROFILE_RELEASE_STRIP=symbols
+        opt_rustflags="-C link-arg=-Wl,--icf=safe"
+        if [ -f "$exports_map" ]; then
+            opt_rustflags="$opt_rustflags -C link-arg=-Wl,--version-script=$exports_map"
+        fi
+        opt_cflags="-Oz -fvisibility=hidden -ffunction-sections -fdata-sections"
+    fi
+
+    # Start every target from the same flags, so per-target additions below don't leak into the next one.
+    local base_rustflags="$RUSTFLAGS"
+    local base_cflags="$CFLAGS"
+    local base_cxxflags="$CXXFLAGS"
+    local base_cppflags="$CPPFLAGS"
+
     for target in $targets; do
+        export RUSTFLAGS="$base_rustflags $opt_rustflags"
+        export CFLAGS="$opt_cflags $base_cflags"
+        export CXXFLAGS="$opt_cflags $base_cxxflags"
+        export CPPFLAGS="$base_cppflags"
         local target_dir=
         case $target in
             'armv7-linux-androideabi')

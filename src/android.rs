@@ -6,7 +6,7 @@ use crate::{
 };
 use jni::{
     Env, EnvUnowned,
-    objects::{JClass, JString},
+    objects::{JClass, JObject, JString},
     sys::{jchar, jint},
 };
 
@@ -26,18 +26,17 @@ pub unsafe extern "C" fn Java_com_github_shadowsocks_bg_Tun2proxy_run(
 ) -> jint {
     env.with_env(|env: &mut Env| -> Result<jint> {
         let cli_args = get_java_string(env, &cli_args)?;
-        let tokens = shlex::split(&cli_args).ok_or_else(|| Error::from("Failed to split CLI args"))?;
-        let tokens_clone = tokens.clone();
-        let args = <Args as ::clap::Parser>::try_parse_from(tokens).map_err(|err| Error::from(format!("Parse CLI args: {err}")))?;
+        crate::android_log::ensure_logger();
 
-        let filter_str = format!("off,tun2proxy={}", args.verbosity);
-        let filter = android_logger::FilterBuilder::new().parse(&filter_str).build();
-        android_logger::init_once(
-            android_logger::Config::default()
-                .with_tag("tun2proxy")
-                .with_max_level(log::LevelFilter::Trace)
-                .with_filter(filter),
-        );
+        let tokens = shlex::split(&cli_args).ok_or_else(|| {
+            log::error!("Failed to split CLI args");
+            Error::from("Failed to split CLI args")
+        })?;
+        let tokens_clone = tokens.clone();
+        let args = <Args as ::clap::Parser>::try_parse_from(tokens).map_err(|err| {
+            log::error!("Parse CLI args: {err}");
+            Error::from(format!("Parse CLI args: {err}"))
+        })?;
 
         if !tokens_clone
             .iter()
@@ -64,6 +63,22 @@ pub unsafe extern "C" fn Java_com_github_shadowsocks_bg_Tun2proxy_run(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_com_github_shadowsocks_bg_Tun2proxy_stop(_env: EnvUnowned<'_>, _: JClass<'_>) -> jint {
     crate::general_api::tun2proxy_stop_internal()
+}
+
+/// # Safety
+///
+/// Registers (or, with `null`, clears) the `com.github.shadowsocks.bg.LogCallback` that receives
+/// tun2proxy's log records. Can be called before or while `run` is active.
+/// The callback is invoked from native threads; it must be thread-safe and must not block.
+/// Records are also still written to logcat under the tag `tun2proxy`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Java_com_github_shadowsocks_bg_Tun2proxy_setLogCallback(
+    mut env: EnvUnowned<'_>,
+    _clazz: JClass<'_>,
+    callback: JObject<'_>,
+) {
+    env.with_env(|env: &mut Env| crate::android_log::set_callback(env, &callback))
+        .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 fn get_java_string(env: &Env, string: &JString) -> Result<String, Error> {
