@@ -157,6 +157,11 @@ pub struct Args {
     /// Verbosity level, possible values [off, error, warn, info, debug, trace]
     #[arg(short, long, value_name = "level", default_value = "info")]
     pub verbosity: log::LevelFilter,
+
+    ///IC: Drop all UDP sessions except DNS (destination port 53) before any
+    /// proxy connection or session accounting happens
+    #[arg(long, default_value = "false")]
+    pub block_udp_except_dns: bool,
 }
 
 fn validate_tun(p: &str) -> Result<String> {
@@ -209,6 +214,7 @@ impl Default for Args {
             udpgw_connections: None,
             #[cfg(feature = "udpgw")]
             udpgw_keepalive: None,
+            block_udp_except_dns: false, //IC
         }
     }
 }

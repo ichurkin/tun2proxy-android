@@ -454,6 +454,13 @@ where
                 });
             }
             IpStackStream::Udp(udp) => {
+                //IC: block UDP
+                if args.block_udp_except_dns && udp.peer_addr().port() != 53 {
+                    log::debug!("UDP blocked: {} -> {}", udp.local_addr(), udp.peer_addr());
+                    drop(udp);
+                    continue;
+                }
+
                 if task_count.load(Relaxed) >= max_sessions {
                     if args.exit_on_fatal_error {
                         log::info!("Too many sessions that over {max_sessions}, exiting...");
